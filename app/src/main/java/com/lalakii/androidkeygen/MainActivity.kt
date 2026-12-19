@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
                 Toast.makeText(this, "已签名APK保存成功", Toast.LENGTH_LONG).show()
             }
+            file?.delete()
             pendingSignedApkFile = null
         }
 
@@ -172,6 +173,20 @@ class MainActivity : ComponentActivity() {
                                     onSignKeystorePicked = onPicked
                                     pickSignKeystoreLauncher.launch(arrayOf("*/*"))
                                 },
+                                onListAliases = { password ->
+                                    val ksUri = pendingSignKeystoreUri
+                                    if (ksUri == null) {
+                                        Pair(emptyList(), "请先选择证书文件")
+                                    } else {
+                                        try {
+                                            contentResolver.openInputStream(ksUri)?.use { input ->
+                                                CertUtils.listAliases(input, password)
+                                            } ?: Pair(emptyList(), "无法读取所选文件")
+                                        } catch (e: Exception) {
+                                            Pair(emptyList(), e.message ?: e.toString())
+                                        }
+                                    }
+                                },
                                 onSign = { keystorePassword, alias, keyPassword ->
                                     val apkUri = pendingSignApkUri
                                     val ksUri = pendingSignKeystoreUri
@@ -180,12 +195,12 @@ class MainActivity : ComponentActivity() {
                                     } else if (ksUri == null) {
                                         "请先选择证书文件"
                                     } else {
+                                        val inputApkFile = java.io.File(cacheDir, "input_unsigned.apk")
+                                        val outputApkFile = java.io.File(cacheDir, "output_signed.apk")
                                         try {
-                                            val inputApkFile = java.io.File(cacheDir, "input_unsigned.apk")
                                             contentResolver.openInputStream(apkUri)?.use { input ->
                                                 inputApkFile.outputStream().use { input.copyTo(it) }
                                             }
-                                            val outputApkFile = java.io.File(cacheDir, "output_signed.apk")
                                             if (outputApkFile.exists()) outputApkFile.delete()
 
                                             var streamOpenError: String? = null
@@ -214,10 +229,15 @@ class MainActivity : ComponentActivity() {
                                             if (error == null) {
                                                 pendingSignedApkFile = outputApkFile
                                                 saveSignedApkLauncher.launch("signed.apk")
+                                            } else {
+                                                outputApkFile.delete()
                                             }
                                             error
                                         } catch (e: Exception) {
+                                            outputApkFile.delete()
                                             e.message ?: e.toString()
+                                        } finally {
+                                            inputApkFile.delete()
                                         }
                                     }
                                 }
@@ -507,10 +527,12 @@ fun ViewCertScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignApkScreen(
     onPickApk: ((Uri) -> Unit) -> Unit,
     onPickKeystore: ((Uri) -> Unit) -> Unit,
+    onListAliases: (String) -> Pair<List<String>, String?>,
     onSign: (keystorePassword: String, alias: String, keyPassword: String) -> String?
 ) {
     var apkFileName by rememberSaveable { mutableStateOf("") }
@@ -520,6 +542,8 @@ fun SignApkScreen(
     var keyPassword by rememberSaveable { mutableStateOf("") }
     var resultMessage by remember { mutableStateOf<String?>(null) }
     var isSigning by remember { mutableStateOf(false) }
+    var aliasOptions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var aliasMenuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -548,7 +572,12 @@ fun SignApkScreen(
         }
 
         Button(
-            onClick = { onPickKeystore { uri -> keystoreFileName = uri.lastPathSegment ?: "已选择文件" } },
+            onClick = {
+                onPickKeystore { uri ->
+                    keystoreFileName = uri.lastPathSegment ?: "已选择文件"
+                    aliasOptions = emptyList()
+                }
+            },
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("选择证书文件(.jks/.p12)")
@@ -566,6 +595,54 @@ fun SignApkScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth()
         )
+
+        Button(
+            onClick = {
+                if (keystorePassword.isBlank()) {
+                    resultMessage = "请输入证书密码"
+                    return@Button
+                }
+                val (list, error) = onListAliases(keystorePassword)
+                aliasOptions = list
+                resultMessage = error?.let { "读取别名失败: $it" }
+                if (error == null && list.isNotEmpty() && alias.isBlank()) alias = list.first()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("读取别名")
+        }
+
+        if (aliasOptions.isNotEmpty()) {
+            ExposedDropdownMenuBox(
+                expanded = aliasMenuExpanded,
+                onExpandedChange = { aliasMenuExpanded = it }
+            ) {
+                OutlinedTextField(
+                    readOnly = true,
+                    value = alias,
+                    onValueChange = {},
+                    label = { Text("选择别名") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = aliasMenuExpanded) },
+                    modifier = Modifier
+                        .menuAnchor()
+                        .fillMaxWidth()
+                )
+                DropdownMenu(
+                    expanded = aliasMenuExpanded,
+                    onDismissRequest = { aliasMenuExpanded = false }
+                ) {
+                    aliasOptions.forEach { a ->
+                        DropdownMenuItem(
+                            text = { Text(a) },
+                            onClick = {
+                                alias = a
+                                aliasMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
 
         OutlinedTextField(
             value = alias,

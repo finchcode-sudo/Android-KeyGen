@@ -125,14 +125,29 @@ object CertUtils {
     }
 
     /**
+     * 列出证书库里可用于签名的别名
+     *
+     * @return Pair(别名列表, 错误信息)。成功时错误信息为 null。
+     */
+    fun listAliases(input: InputStream, password: String): Pair<List<String>, String?> {
+        return try {
+            val keyStore = KeystoreLoader.load(input, password)
+            val all = keyStore.aliases().toList()
+            val keys = all.filter { keyStore.isKeyEntry(it) }
+            (if (keys.isNotEmpty()) keys else all) to null
+        } catch (e: Exception) {
+            emptyList<String>() to (e.message ?: e.toString())
+        }
+    }
+
+    /**
      * 读取 .jks/.p12 证书文件并返回其中每个条目的详细信息
      *
      * @return Pair(证书信息列表, 错误信息)。成功时错误信息为 null。
      */
     fun readCertificateInfo(input: InputStream, password: String): Pair<List<CertInfo>, String?> {
         return try {
-            val keyStore = KeyStore.getInstance("PKCS12", BouncyCastleProvider.PROVIDER_NAME)
-            keyStore.load(input, password.toCharArray())
+            val keyStore = KeystoreLoader.load(input, password)
 
             val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
             val results = mutableListOf<CertInfo>()

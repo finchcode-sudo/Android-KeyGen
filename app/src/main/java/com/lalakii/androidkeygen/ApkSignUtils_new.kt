@@ -1,10 +1,8 @@
 package com.lalakii.androidkeygen
 
 import com.android.apksig.ApkSigner
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.File
 import java.io.InputStream
-import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 
@@ -28,8 +26,7 @@ object ApkSignUtils {
         keyPassword: String?
     ): String? {
         return try {
-            val keyStore = KeyStore.getInstance("PKCS12", BouncyCastleProvider.PROVIDER_NAME)
-            keyStore.load(keyStoreInput, keyStorePassword.toCharArray())
+            val keyStore = KeystoreLoader.load(keyStoreInput, keyStorePassword, keyPassword, decryptKeys = true)
 
             val aliasesEnum = keyStore.aliases()
             val realAlias = alias ?: if (aliasesEnum.hasMoreElements()) {

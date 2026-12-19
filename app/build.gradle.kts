@@ -11,13 +11,27 @@ android {
         applicationId = "com.lalakii.androidkeygen"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.5"
+        versionCode = 2
+        versionName = "1.6"
+    }
+
+    // 发布签名:仅当环境变量 KEYSTORE_FILE 指向存在的文件时启用(CI 里由 secrets 提供)
+    val releaseKeystore = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { file(it) }
+    if (releaseKeystore != null && releaseKeystore.exists()) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
 
